@@ -1,0 +1,17 @@
+# Disposable PostgreSQL for the backend test suite.
+# Listens only on 127.0.0.1:55432 and keeps its data in memory.
+#
+#   docker compose -f docker-compose.test.yml up -d
+#   python -m pytest
+#   docker compose -f docker-compose.test.yml down
+services:
+  test-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: job_agent_test
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
