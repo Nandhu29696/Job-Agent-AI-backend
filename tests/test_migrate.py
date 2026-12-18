@@ -89,3 +89,15 @@ async def test_real_models_restore_a_missing_index(engine):
         info = await conn.run_sync(_describe, "users")
 
     assert ("google_id",) in info["indexes"]
+
+
+async def test_existing_audit_log_table_gains_organization_link(engine):
+    """Upgrade path for Phase 1: audit_logs predates the organization_id column."""
+    async with engine.begin() as conn:
+        await conn.execute(text("ALTER TABLE audit_logs DROP COLUMN organization_id"))
+        await conn.run_sync(sync_schema)
+        info = await conn.run_sync(_describe, "audit_logs")
+
+    assert "organization_id" in info["columns"]
+    assert ("organization_id",) in info["indexes"]
+    assert (("organization_id",), "organizations") in info["fks"]

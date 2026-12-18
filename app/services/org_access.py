@@ -1,0 +1,72 @@
+"""
+The single place that decides who may act inside a recruiting organization.
+
+Rules:
+- Access comes only from an active OrganizationMember row. The global
+  users.role (admin, super_admin) grants nothing here (REQ-021).
+- A user who is not an active member gets 404, so the organization's
+  existence is not revealed to outsiders.
+- A member of a deactivated organization, or whose organization role is not
+  allowed for the action, gets 403.
+
+Every recruiting endpoint must obtain its OrgContext from `org_access(...)`
+and scope its queries by `ctx.org.id`; never trust an organization id taken
+from a request body.
+"""
+from dataclasses import dataclass
+
+from fastapi import Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.dependencies import get_current_user
+from app.models.organization import Organization, OrganizationMember, OrgRole
+from app.models.user import User
+
+
+@dataclass
+class OrgContext:
+    org: Organization
+    member: OrganizationMember
+    user: User
+
+    @property
+    def role(self) -> str:
+        return self.member.role
+
+
+def org_not_found() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+
+
+async def load_org_context(db: AsyncSession, user: User, org_id: int,
+                           roles: tuple[str, ...] = OrgRole.ALL) -> OrgContext:
+    member = (await db.execute(select(OrganizationMember).where(
+        OrganizationMember.organization_id == org_id,
+        OrganizationMember.user_id == user.id,
+        OrganizationMember.is_active == True,  # noqa: E712
+    ))).scalar_one_or_none()
+    if member is None:
+        raise org_not_found()
+    if not member.organization.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="This organization has been deactivated")
+    if member.role not in roles:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Your role in this organization does not allow this")
+    return OrgContext(org=member.organization, member=member, user=user)
+
+
+def org_access(*roles: str):
+    """FastAPI dependency for routes with an `{org_id}` path parameter."""
+    allowed = roles or OrgRole.ALL
+
+    async def dependency(
+        org_id: int,
+        db: AsyncSession = Depends(get_db),
+        user: User = Depends(get_current_user),
+    ) -> OrgContext:
+        return await load_org_context(db, user, org_id, allowed)
+
+    return dependency
