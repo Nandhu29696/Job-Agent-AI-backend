@@ -27,6 +27,16 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3.2:latest"
     ollama_timeout_seconds: int = 120
 
+    # Gemini — used only for L1 recruiting interviews; disabled unless key and model are set
+    gemini_api_key: str = ""
+    gemini_model: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    gemini_timeout_seconds: int = 60
+
+    # Days hidden recruiting data (withdrawn profiles, results, interviews) is kept before
+    # `python -m app.jobs.purge_recruiting` removes it. 0 keeps it forever.
+    recruiting_retention_days: int = 0
+
     # Security / JWT
     secret_key: str = "change-this-secret-key-in-production"
     algorithm: str = "HS256"
@@ -84,6 +94,10 @@ class Settings(BaseSettings):
     @property
     def razorpay_enabled(self) -> bool:
         return bool(self.razorpay_key_id and self.razorpay_key_secret)
+
+    @property
+    def gemini_enabled(self) -> bool:
+        return bool(self.gemini_api_key and self.gemini_model)
 
     @property
     def smtp_enabled(self) -> bool:

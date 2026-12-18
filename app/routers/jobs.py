@@ -9,8 +9,18 @@ from app.models.employee import Employee
 from app.schemas.job import JobCreate, JobOut, JobUpdate
 from app.dependencies import get_current_user, get_optional_user, require_admin
 from app.models.user import User, UserRole
+from app.services.job_visibility import get_viewable_job, public_job_clause
 
 router = APIRouter()
+
+
+async def _legacy_job(db: AsyncSession, job_id: int) -> Job:
+    """Staff endpoints manage only legacy board jobs; organization jobs belong to their HR team."""
+    job = (await db.execute(
+        select(Job).where(Job.id == job_id, Job.organization_id.is_(None)))).scalar_one_or_none()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
 
 
 @router.get("/", response_model=list[JobOut])
@@ -26,9 +36,10 @@ async def list_jobs(
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_user),
 ):
-    stmt = select(Job)
-    if not (include_inactive and current_user and current_user.role in UserRole.STAFF):
-        stmt = stmt.where(Job.is_active == True)  # noqa: E712
+    if include_inactive and current_user and current_user.role in UserRole.STAFF:
+        stmt = select(Job).where(Job.organization_id.is_(None))  # staff manage legacy jobs only
+    else:
+        stmt = select(Job).where(public_job_clause())
 
     if q:
         stmt = stmt.where(
@@ -86,10 +97,9 @@ async def create_job(
 async def get_job(
     job_id: int,
     db: AsyncSession = Depends(get_db),
-    _: Optional[User] = Depends(get_optional_user),
+    current_user: Optional[User] = Depends(get_optional_user),
 ):
-    result = await db.execute(select(Job).where(Job.id == job_id))
-    job = result.scalar_one_or_none()
+    job = await get_viewable_job(db, job_id, current_user)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
@@ -102,10 +112,7 @@ async def update_job(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_admin),
 ):
-    result = await db.execute(select(Job).where(Job.id == job_id))
-    job = result.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
+    job = await _legacy_job(db, job_id)
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(job, field, value)
     await db.flush()
@@ -119,8 +126,5 @@ async def delete_job(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_admin),
 ):
-    result = await db.execute(select(Job).where(Job.id == job_id))
-    job = result.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
+    job = await _legacy_job(db, job_id)
     await db.delete(job)

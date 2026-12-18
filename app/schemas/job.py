@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 
 class JobBase(BaseModel):
@@ -39,8 +39,19 @@ class JobOut(JobBase):
     is_active: bool
     posted_at: datetime | None = None
     created_at: datetime
+    # Set for jobs posted by a recruiting organization
+    organization_id: int | None = None
+    status: str = "published"
+    required_skills: list[str] = []
+    preferred_skills: list[str] = []
+    min_experience_years: float | None = None
 
     model_config = {"from_attributes": True}
+
+    @field_validator("required_skills", "preferred_skills", mode="before")
+    @classmethod
+    def _none_to_list(cls, v):
+        return v or []
 
 
 class JobSearch(BaseModel):

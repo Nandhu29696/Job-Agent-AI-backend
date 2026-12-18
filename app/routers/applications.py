@@ -6,7 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.models.application import Application
-from app.models.job import Job
+from app.services.job_visibility import get_public_job
 from app.schemas.application import ApplicationCreate, ApplicationOut, ApplicationUpdate
 from app.dependencies import get_current_user
 from app.models.user import User
@@ -38,9 +38,8 @@ async def create_application(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Verify job exists
-    job_result = await db.execute(select(Job).where(Job.id == data.job_id))
-    if not job_result.scalar_one_or_none():
+    # Only publicly listed jobs can be newly saved (drafts and closed jobs stay hidden)
+    if not await get_public_job(db, data.job_id):
         raise HTTPException(status_code=404, detail="Job not found")
 
     duplicate = await db.execute(

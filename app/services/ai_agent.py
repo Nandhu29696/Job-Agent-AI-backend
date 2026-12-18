@@ -18,6 +18,7 @@ from app.models.job import Job
 from app.models.resume import Resume, ResumeTemplate
 from app.models.user import User
 from app.services import ats, llm
+from app.services.job_visibility import get_public_job, get_viewable_job, public_job_clause
 from app.services.resume_rules import COUNTRIES, get_country
 
 logger = logging.getLogger("job_agent.agent")
@@ -93,7 +94,7 @@ class AgentTools:
         )).scalar_one_or_none()
 
     async def search_jobs(self, query: str | None = None, location: str | None = None, remote=None):
-        stmt = select(Job).where(Job.is_active == True)  # noqa: E712
+        stmt = select(Job).where(public_job_clause())
         if query:
             terms = [t for t in str(query).split() if len(t) > 1][:5]
             for t in terms:
@@ -111,7 +112,7 @@ class AgentTools:
              "job_type": j.job_type, "salary": [j.salary_min, j.salary_max]} for j in jobs]}
 
     async def get_job_details(self, job_id=None):
-        job = await self.db.get(Job, _int(job_id) or 0)
+        job = await get_viewable_job(self.db, _int(job_id), self.user)
         if not job:
             return {"error": "Job not found"}
         self.actions.append({"type": "link", "label": f"Open {job.title}", "to": f"/jobs/{job.id}"})
@@ -134,7 +135,7 @@ class AgentTools:
             self.actions.append({"type": "link", "label": "Create a resume", "to": "/resumes"})
             return {"error": "User has no resume yet"}
         jd = resume.target_job_description
-        job = await self.db.get(Job, _int(job_id)) if _int(job_id) else None
+        job = await get_viewable_job(self.db, _int(job_id), self.user)
         if job:
             jd = f"{job.title}\n{job.description or ''}\n{job.requirements or ''}"
         result = ats.analyze(data=resume.data, job_description=jd, country=resume.country)
@@ -158,7 +159,7 @@ class AgentTools:
 
     async def save_job(self, job_id=None):
         jid = _int(job_id)
-        job = await self.db.get(Job, jid or 0)
+        job = await get_public_job(self.db, jid)
         if not job:
             return {"error": "Job not found"}
         existing = (await self.db.execute(select(Application).where(

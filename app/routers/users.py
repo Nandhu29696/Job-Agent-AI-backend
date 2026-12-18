@@ -10,6 +10,7 @@ from app.models.job import Job
 from app.models.resume import Resume
 from app.models.user import User
 from app.services.usage import get_usage
+from app.services.job_visibility import public_job_clause
 
 router = APIRouter()
 
@@ -39,7 +40,7 @@ async def my_usage(db: AsyncSession = Depends(get_db), current_user: User = Depe
 
 @router.get("/me/dashboard")
 async def my_dashboard(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
-    total_jobs = await db.scalar(select(func.count(Job.id)).where(Job.is_active == True))  # noqa: E712
+    total_jobs = await db.scalar(select(func.count(Job.id)).where(public_job_clause()))
     status_rows = await db.execute(
         select(Application.status, func.count(Application.id))
         .where(Application.user_id == current_user.id)

@@ -3,13 +3,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import cast, Date, func, or_, select
+from sqlalchemy import and_, cast, Date, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import require_admin, require_super_admin
 from app.models.application import Application
 from app.models.job import Job
+from app.models.organization import Organization, OrganizationMember
 from app.models.payment import OrderStatus, PaymentOrder
 from app.models.resume import Resume, ResumeDownload, ResumeTemplate, TemplatePurchase
 from app.models.system import AiUsage, AuditLog
@@ -18,6 +19,7 @@ from app.schemas.resume import TemplateOut
 from app.schemas.user import UserOut
 from app.services import app_settings
 from app.services.audit import audit
+from app.services.job_visibility import public_job_clause
 
 router = APIRouter()
 
@@ -75,7 +77,7 @@ async def stats(db: AsyncSession = Depends(get_db), _: User = Depends(require_ad
         "content": {
             "resumes": await count(select(func.count(Resume.id))),
             "downloads": await count(select(func.count(ResumeDownload.id))),
-            "jobs_active": await count(select(func.count(Job.id)).where(Job.is_active == True)),  # noqa: E712
+            "jobs_active": await count(select(func.count(Job.id)).where(public_job_clause())),
             "applications": await count(select(func.count(Application.id))),
             "ai_calls_today": int(await count(select(func.coalesce(func.sum(AiUsage.count), 0))
                                               .where(AiUsage.day == date.today())) or 0),
@@ -231,6 +233,44 @@ async def update_template(template_id: int, body: AdminTemplateUpdate, request: 
     await db.flush()
     await db.refresh(t)
     return TemplateOut.model_validate(t)
+
+
+# ── Organizations ────────────────────────────────────────────────────────────
+# Platform management only: super admins can list and deactivate organizations
+# but get no access to their recruiting data (REQ-021).
+
+class AdminOrgUpdate(BaseModel):
+    is_active: bool
+
+
+@router.get("/organizations")
+async def admin_organizations(q: str | None = None, page: int = Query(1, ge=1),
+                              page_size: int = Query(25, ge=1, le=100),
+                              db: AsyncSession = Depends(get_db), _: User = Depends(require_super_admin)):
+    stmt = (select(Organization, func.count(OrganizationMember.id))
+            .outerjoin(OrganizationMember, and_(OrganizationMember.organization_id == Organization.id,
+                                                OrganizationMember.is_active == True))  # noqa: E712
+            .group_by(Organization.id))
+    if q:
+        stmt = stmt.where(Organization.name.ilike(f"%{q}%"))
+    total = await db.scalar(select(func.count()).select_from(stmt.subquery()))
+    offset, limit = _page(page, page_size)
+    rows = (await db.execute(stmt.order_by(Organization.created_at.desc()).offset(offset).limit(limit))).all()
+    return {"total": total, "items": [{
+        "id": o.id, "name": o.name, "slug": o.slug, "is_active": o.is_active, "created_at": o.created_at,
+        "member_count": members} for o, members in rows]}
+
+
+@router.patch("/organizations/{org_id}")
+async def update_organization(org_id: int, body: AdminOrgUpdate, request: Request,
+                              db: AsyncSession = Depends(get_db), admin: User = Depends(require_super_admin)):
+    org = await db.get(Organization, org_id)
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    org.is_active = body.is_active
+    await audit(db, "admin.org_update", admin.id, "organization", org.id, {"is_active": body.is_active}, request,
+                organization_id=org.id)
+    return {"id": org.id, "name": org.name, "is_active": org.is_active}
 
 
 # ── Payments, audit logs, settings ───────────────────────────────────────────
