@@ -68,14 +68,14 @@ async def test_hr_sees_nobody_before_a_candidate_opts_in(client, team, make_user
     candidate = await make_user()
     await make_resume(candidate)  # has a resume, but has not shared it
     res = await client.get(candidates_url(team["org"]["id"], job["id"]), headers=auth_headers(team["hr"]))
-    assert res.status_code == 200 and res.json() == []
+    assert res.status_code == 200 and res.json() == {"items": [], "total": 0}
 
 
 async def test_sharing_exposes_the_snapshot_to_the_jobs_reviewers(client, db, shared, auth_headers):
     org_id, job_id, cid = shared["org"]["id"], shared["job"]["id"], shared["share"]["id"]
     assert shared["share"]["status"] == "shared" and shared["share"]["active"] is True
 
-    listing = (await client.get(candidates_url(org_id, job_id), headers=auth_headers(shared["hr"]))).json()
+    listing = (await client.get(candidates_url(org_id, job_id), headers=auth_headers(shared["hr"]))).json()["items"]
     assert [(c["id"], c["full_name"], c["latest_role"]) for c in listing] == [
         (cid, "Dana Candidate", "Senior Developer at Widgets Ltd")]
     detail = (await client.get(candidates_url(org_id, job_id, cid), headers=auth_headers(shared["owner"]))).json()
@@ -169,7 +169,7 @@ async def test_withdrawal_cuts_off_every_hr_read_path(client, shared, auth_heade
     assert res.status_code == 200 and res.json()["status"] == "withdrawn" and res.json()["active"] is False
 
     for reviewer in (shared["owner"], shared["hr"]):
-        assert (await client.get(candidates_url(org_id, job_id), headers=auth_headers(reviewer))).json() == []
+        assert (await client.get(candidates_url(org_id, job_id), headers=auth_headers(reviewer))).json()["items"] == []
         assert (await client.get(candidates_url(org_id, job_id, cid),
                                  headers=auth_headers(reviewer))).status_code == 404
 
@@ -189,7 +189,7 @@ async def test_sharing_again_after_withdrawing_restarts_the_pipeline(client, sha
     assert res.status_code == 201 and res.json()["id"] == cid and res.json()["status"] == "shared"
     listing = await client.get(candidates_url(shared["org"]["id"], shared["job"]["id"]),
                                headers=auth_headers(shared["hr"]))
-    assert [c["id"] for c in listing.json()] == [cid]
+    assert [c["id"] for c in listing.json()["items"]] == [cid]
 
 
 async def test_candidates_only_reach_their_own_shares(client, shared, make_user, auth_headers):
@@ -205,7 +205,7 @@ async def test_candidates_only_reach_their_own_shares(client, shared, make_user,
 async def test_consent_is_scoped_to_one_job(client, shared, auth_headers, create_job):
     other_job = await create_job(shared["org"]["id"], shared["hr"], publish=True, title="Data Engineer")
     org_id, cid = shared["org"]["id"], shared["share"]["id"]
-    assert (await client.get(candidates_url(org_id, other_job["id"]), headers=auth_headers(shared["hr"]))).json() == []
+    assert (await client.get(candidates_url(org_id, other_job["id"]), headers=auth_headers(shared["hr"]))).json()["items"] == []
     assert (await client.get(candidates_url(org_id, other_job["id"], cid),
                              headers=auth_headers(shared["hr"]))).status_code == 404
 
@@ -222,7 +222,7 @@ async def test_other_organizations_see_nothing(client, shared, make_user, make_o
     # org B's own paths with org A's ids
     assert (await client.get(candidates_url(org_b["id"], job_a), headers=headers)).status_code == 404
     assert (await client.get(candidates_url(org_b["id"], job_b["id"], cid), headers=headers)).status_code == 404
-    assert (await client.get(candidates_url(org_b["id"], job_b["id"]), headers=headers)).json() == []
+    assert (await client.get(candidates_url(org_b["id"], job_b["id"]), headers=headers)).json()["items"] == []
 
 
 @pytest.mark.parametrize("role", [UserRole.ADMIN, UserRole.SUPER_ADMIN])
@@ -251,7 +251,7 @@ async def test_closing_the_job_keeps_existing_candidates_reviewable(client, shar
     org_id, job_id = shared["org"]["id"], shared["job"]["id"]
     await client.post(f"/api/orgs/{org_id}/jobs/{job_id}/close", headers=auth_headers(shared["hr"]))
     listing = await client.get(candidates_url(org_id, job_id), headers=auth_headers(shared["hr"]))
-    assert [c["id"] for c in listing.json()] == [shared["share"]["id"]]
+    assert [c["id"] for c in listing.json()["items"]] == [shared["share"]["id"]]
 
 
 # ── audit (REQ-019) ──────────────────────────────────────────────────────────

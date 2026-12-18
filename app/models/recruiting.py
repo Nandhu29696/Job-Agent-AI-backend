@@ -5,7 +5,8 @@ A ShareConsent is a candidate's permission for one organization to see a
 frozen snapshot of one resume for one job. A Candidacy is the candidate's
 participation in that job's pipeline. HR may read a candidacy only while it
 points at a consent that has not ended (see app/services/org_access.py).
-The candidate's personal `applications` tracker is separate and never read
+A MatchAssessment caches the ATS and job-fit results for the active
+consent. The candidate's personal `applications` tracker is separate and never read
 or written by HR.
 """
 from __future__ import annotations
@@ -79,5 +80,34 @@ class Candidacy(Base):
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     status_changed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    # The shortlisting decision is always a person's (REQ-012); kept even after the status moves on
+    shortlisted_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    shortlisted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MatchAssessment(Base):
+    """ATS and job-fit results for a candidacy's current snapshot (REQ-010).
+
+    Recomputed automatically when the candidate shares a new snapshot. When the
+    job's requirements change, the stored result keeps its old revision so HR
+    can see it is out of date until someone updates it.
+    """
+    __tablename__ = "match_assessments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    candidacy_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("candidacies.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    consent_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("share_consents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    requirements_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    ats_score: Mapped[int] = mapped_column(Integer, nullable=False)
+    ats_result: Mapped[dict] = mapped_column(JSON, nullable=False)
+    fit_score: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None when the job has no criteria
+    fit_result: Mapped[dict] = mapped_column(JSON, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)

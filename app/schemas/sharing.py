@@ -34,24 +34,3 @@ class MyShare(BaseModel):
 
 class MyShareDetail(MyShare):
     snapshot: dict | None        # what the employer currently sees; None once withdrawn
-
-
-class CandidateSummary(BaseModel):
-    id: int
-    status: str
-    shared_at: datetime
-    full_name: str
-    headline: str
-    email: str
-    location: str
-    latest_role: str
-    skills: list[str]
-
-
-class CandidateDetail(BaseModel):
-    id: int
-    job_id: int
-    status: str
-    status_changed_at: datetime
-    shared_at: datetime
-    profile: dict
