@@ -23,6 +23,7 @@ from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.job import Job
 from app.models.organization import JobAssignment, Organization, OrganizationMember, OrgRole
+from app.models.recruiting import Candidacy, CandidacyStatus, ShareConsent
 from app.models.user import User
 
 
@@ -74,6 +75,32 @@ async def get_org_job(db: AsyncSession, ctx: OrgContext, job_id: int) -> Job:
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
     return job
+
+
+def visible_candidacies_query(job: Job) -> Select:
+    """Candidacies HR may see for a job: only those backed by a consent that
+    has not ended, for this exact job and organization (REQ-009, SC-002)."""
+    return (
+        select(Candidacy, ShareConsent)
+        .join(ShareConsent, ShareConsent.id == Candidacy.active_consent_id)
+        .where(
+            Candidacy.job_id == job.id,
+            Candidacy.organization_id == job.organization_id,
+            Candidacy.status != CandidacyStatus.WITHDRAWN,
+            ShareConsent.job_id == job.id,
+            ShareConsent.organization_id == job.organization_id,
+            ShareConsent.ended_at.is_(None),
+        )
+    )
+
+
+async def get_visible_candidacy(db: AsyncSession, ctx: OrgContext, job_id: int,
+                                candidacy_id: int) -> tuple[Job, Candidacy, ShareConsent]:
+    job = await get_org_job(db, ctx, job_id)  # also enforces manager assignment
+    row = (await db.execute(visible_candidacies_query(job).where(Candidacy.id == candidacy_id))).first()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Candidate not found")
+    return job, row[0], row[1]
 
 
 def org_access(*roles: str):

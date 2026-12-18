@@ -27,6 +27,7 @@ from app.services.org_access import OrgContext, org_access
 router = APIRouter()
 
 INVALID_INVITE = "This invitation is invalid or has expired"
+CANDIDATE_ACTIONS = ("consent.",)
 
 
 def _member_out(member: OrganizationMember, user: User) -> MemberOut:
@@ -244,6 +245,10 @@ async def organization_audit_logs(page: int = Query(1, ge=1), page_size: int = Q
     total = await db.scalar(select(func.count()).select_from(stmt.subquery()))
     rows = (await db.execute(stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
                              .offset((page - 1) * page_size).limit(page_size))).all()
+    # Consent events are performed by candidates. Their identity is not shown here, so a
+    # candidate who withdraws is not left visible to the organization through its audit log.
     return {"total": total, "items": [{
-        "id": a.id, "user_email": email, "action": a.action, "target_type": a.target_type,
-        "target_id": a.target_id, "detail": a.detail, "created_at": a.created_at} for a, email in rows]}
+        "id": a.id, "user_email": None if a.action.startswith(CANDIDATE_ACTIONS) else email,
+        "actor": "candidate" if a.action.startswith(CANDIDATE_ACTIONS) else "member",
+        "action": a.action, "target_type": a.target_type, "target_id": a.target_id, "detail": a.detail,
+        "created_at": a.created_at} for a, email in rows]}

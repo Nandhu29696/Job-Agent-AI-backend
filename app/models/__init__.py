@@ -7,10 +7,12 @@ from app.models.resume import ResumeTemplate, Resume, TemplatePurchase, ResumeDo
 from app.models.payment import PaymentOrder
 from app.models.system import AuditLog, AiUsage, AppSetting
 from app.models.organization import Organization, OrganizationMember, OrganizationInvite, JobAssignment
+from app.models.recruiting import ShareConsent, Candidacy
 
 __all__ = [
     "User", "Employee", "Job", "Application", "OtpCode",
     "ResumeTemplate", "Resume", "TemplatePurchase", "ResumeDownload",
     "PaymentOrder", "AuditLog", "AiUsage", "AppSetting",
     "Organization", "OrganizationMember", "OrganizationInvite", "JobAssignment",
+    "ShareConsent", "Candidacy",
 ]

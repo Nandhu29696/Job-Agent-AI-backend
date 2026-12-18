@@ -20,6 +20,8 @@ Fixtures:
 - auth_headers builds a Bearer header for a user.
 - make_org     creates an organization through the API (caller becomes owner).
 - add_member   adds a membership row directly.
+- team         an organization with an owner, an HR member and a hiring manager.
+- create_job   creates (and optionally publishes) an organization job through the API.
 Tables are truncated after every test.
 """
 import asyncio
@@ -77,7 +79,7 @@ from app.core.security import create_access_token, hash_password  # noqa: E402
 from app.database import Base, get_db  # noqa: E402
 from app.db.migrate import sync_schema  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models.organization import OrganizationMember  # noqa: E402
+from app.models.organization import OrganizationMember, OrgRole  # noqa: E402
 from app.models.user import User, UserRole  # noqa: E402
 
 if settings.db_name != TEST_DB["name"] or settings.db_port != int(TEST_DB["port"]):
@@ -208,3 +210,32 @@ def add_member(db):
         return member
 
     return _add
+
+
+JOB = {"title": "Backend Engineer", "description": "Build and run our APIs.", "location": "Remote",
+       "required_skills": ["Python", "SQL"], "preferred_skills": ["FastAPI"], "min_experience_years": 3}
+
+
+@pytest.fixture
+async def team(make_user, make_org, add_member):
+    """An organization with an owner, an HR member and a hiring manager."""
+    owner, hr, manager = await make_user(), await make_user(), await make_user()
+    org = await make_org(owner, "Acme Corp")
+    await add_member(org["id"], hr, OrgRole.HR)
+    await add_member(org["id"], manager, OrgRole.MANAGER)
+    return {"org": org, "owner": owner, "hr": hr, "manager": manager}
+
+
+@pytest.fixture
+def create_job(client, auth_headers):
+    async def _create(org_id, user, publish=False, **fields) -> dict:
+        res = await client.post(f"/api/orgs/{org_id}/jobs", json={**JOB, **fields}, headers=auth_headers(user))
+        assert res.status_code == 201, res.text
+        job = res.json()
+        if publish:
+            res = await client.post(f"/api/orgs/{org_id}/jobs/{job['id']}/publish", headers=auth_headers(user))
+            assert res.status_code == 200, res.text
+            job = res.json()
+        return job
+
+    return _create

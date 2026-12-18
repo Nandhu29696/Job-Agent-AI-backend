@@ -15,35 +15,7 @@ from app.models.system import AuditLog
 from app.models.user import UserRole
 from app.schemas.resume import ResumeData
 from app.services.ai_agent import AgentTools
-
-JOB = {"title": "Backend Engineer", "description": "Build and run our APIs.", "location": "Remote",
-       "required_skills": ["Python", "SQL"], "preferred_skills": ["FastAPI"], "min_experience_years": 3}
-
-
-@pytest.fixture
-async def team(make_user, make_org, add_member):
-    """An organization with an owner, an HR member and a hiring manager."""
-    owner, hr, manager = await make_user(), await make_user(), await make_user()
-    org = await make_org(owner, "Acme Corp")
-    await add_member(org["id"], hr, OrgRole.HR)
-    await add_member(org["id"], manager, OrgRole.MANAGER)
-    return {"org": org, "owner": owner, "hr": hr, "manager": manager}
-
-
-@pytest.fixture
-def create_job(client, auth_headers):
-    async def _create(org_id, user, publish=False, **fields) -> dict:
-        res = await client.post(f"/api/orgs/{org_id}/jobs", json={**JOB, **fields}, headers=auth_headers(user))
-        assert res.status_code == 201, res.text
-        job = res.json()
-        if publish:
-            res = await client.post(f"/api/orgs/{org_id}/jobs/{job['id']}/publish", headers=auth_headers(user))
-            assert res.status_code == 200, res.text
-            job = res.json()
-        return job
-
-    return _create
-
+from tests.conftest import JOB
 
 async def public_ids(client, headers=None) -> list[int]:
     res = await client.get("/api/jobs/", params={"limit": 100}, headers=headers or {})
