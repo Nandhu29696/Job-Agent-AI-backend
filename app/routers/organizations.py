@@ -27,7 +27,8 @@ from app.services.org_access import OrgContext, org_access
 router = APIRouter()
 
 INVALID_INVITE = "This invitation is invalid or has expired"
-CANDIDATE_ACTIONS = ("consent.",)
+# Actions taken by candidates; the org log never shows who they are
+CANDIDATE_ACTIONS = ("consent.", "interview.started", "interview.completed")
 
 
 def _member_out(member: OrganizationMember, user: User) -> MemberOut:

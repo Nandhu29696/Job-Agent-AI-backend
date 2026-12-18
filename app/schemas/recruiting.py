@@ -54,6 +54,7 @@ class CandidateDetail(BaseModel):
     assessment: AssessmentOut
     shortlisted_by: PersonRef | None = None
     shortlisted_at: datetime | None = None
+    interviews_available: bool = False   # Gemini is configured
 
 
 class RefreshResult(BaseModel):

@@ -111,3 +111,81 @@ class MatchAssessment(Base):
     fit_score: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None when the job has no criteria
     fit_result: Mapped[dict] = mapped_column(JSON, nullable=False)
     computed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class InterviewStatus:
+    INVITED = "invited"          # HR invited; the candidate hasn't started
+    IN_PROGRESS = "in_progress"  # questions generated, candidate answering
+    COMPLETED = "completed"      # candidate submitted all answers
+    CANCELLED = "cancelled"      # HR withdrew the invitation before it started
+    WITHDRAWN = "withdrawn"      # the candidate stopped sharing; hidden from HR
+
+
+class EvaluationStatus:
+    PENDING = "pending"
+    OK = "ok"
+    FAILED = "failed"            # AI unavailable or unusable; HR can retry. Never a judgement on the candidate.
+
+
+class InterviewSession(Base):
+    """One text-only L1 interview per candidacy (REQ-013–016).
+
+    Questions come from the job's criteria only; answers are the candidate's.
+    Only HR invites, only the candidate starts and finishes, and no AI output
+    moves the candidacy beyond `interview_completed` / `decision_pending`.
+    """
+    __tablename__ = "interview_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    candidacy_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("candidacies.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    job_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    organization_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default=InterviewStatus.INVITED)
+    invited_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    invited_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    disclosure_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    disclosure_accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # [{"id": "q1", "text": ..., "criterion": ...}] and {"q1": "answer", ...}
+    questions: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    answers: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    reviewed_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class InterviewEvaluation(Base):
+    """AI feedback on a completed interview, for human reviewers only.
+
+    Findings cite the questions they rest on. There is deliberately no overall
+    score or hire/reject recommendation (REQ-017).
+    """
+    __tablename__ = "interview_evaluations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("interview_sessions.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default=EvaluationStatus.PENDING)
+    summary: Mapped[str | None] = mapped_column(String(4000), nullable=True)
+    findings: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

@@ -9,7 +9,6 @@ ATS and job-fit results are shown separately and never change a candidate's
 status (REQ-010, REQ-011). Shortlisting is an explicit decision by an owner or
 HR member, recorded with who made it and when (REQ-012).
 """
-from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -23,7 +22,8 @@ from app.models.user import User
 from app.schemas.recruiting import (
     AssessmentOut, CandidateDetail, CandidateList, CandidateSummary, PersonRef, RefreshResult, ShortlistOut,
 )
-from app.services import job_fit, matching, sharing
+from app.services import gemini, job_fit, matching, sharing
+from app.services.pipeline import locked_candidacy, set_status
 from app.services.audit import audit
 from app.services.org_access import (
     OrgContext, get_org_job, get_visible_candidacy, org_access, visible_candidacies_query,
@@ -116,33 +116,19 @@ async def candidate_detail(job_id: int, candidacy_id: int, db: AsyncSession = De
         shared_at=consent.granted_at, profile=consent.snapshot,
         assessment=_assessment_out(assessments[candidacy.id], job),
         shortlisted_by=await _person(db, candidacy.shortlisted_by), shortlisted_at=candidacy.shortlisted_at,
+        interviews_available=gemini.enabled(),
     )
-
-
-async def _locked_candidacy(db: AsyncSession, ctx: OrgContext, job_id: int, candidacy_id: int):
-    job, candidacy, consent = await get_visible_candidacy(db, ctx, job_id, candidacy_id)
-    # Lock, then re-check: a concurrent withdrawal or decision must not be overwritten
-    await db.refresh(candidacy, with_for_update=True)
-    if candidacy.active_consent_id != consent.id or candidacy.status == CandidacyStatus.WITHDRAWN:
-        raise HTTPException(status_code=404, detail="Candidate not found")
-    return job, candidacy, consent
-
-
-def _set_status(candidacy: Candidacy, status: str, user: User) -> None:
-    candidacy.status = status
-    candidacy.status_changed_by = user.id
-    candidacy.status_changed_at = datetime.utcnow()
 
 
 @router.post("/{org_id}/jobs/{job_id}/candidates/{candidacy_id}/shortlist", response_model=ShortlistOut)
 async def shortlist(job_id: int, candidacy_id: int, request: Request, db: AsyncSession = Depends(get_db),
                     ctx: OrgContext = Depends(org_access(*OrgRole.ADMINS))):
-    job, candidacy, consent = await _locked_candidacy(db, ctx, job_id, candidacy_id)
+    job, candidacy, consent = await locked_candidacy(db, ctx, job_id, candidacy_id)
     if candidacy.status != CandidacyStatus.SHARED:
         raise HTTPException(status_code=409, detail="Only candidates who are still under review can be shortlisted")
     assessments, _ = await matching.assessments_for(db, job, [(candidacy, consent)])
     a = assessments[candidacy.id]
-    _set_status(candidacy, CandidacyStatus.SHORTLISTED, ctx.user)
+    set_status(candidacy, CandidacyStatus.SHORTLISTED, ctx.user)
     candidacy.shortlisted_by, candidacy.shortlisted_at = ctx.user.id, candidacy.status_changed_at
     # Record what the decision-maker was looking at
     await audit(db, "candidacy.shortlisted", ctx.user.id, "candidacy", candidacy.id,
@@ -157,11 +143,11 @@ async def shortlist(job_id: int, candidacy_id: int, request: Request, db: AsyncS
 @router.delete("/{org_id}/jobs/{job_id}/candidates/{candidacy_id}/shortlist", response_model=ShortlistOut)
 async def undo_shortlist(job_id: int, candidacy_id: int, request: Request, db: AsyncSession = Depends(get_db),
                          ctx: OrgContext = Depends(org_access(*OrgRole.ADMINS))):
-    job, candidacy, _ = await _locked_candidacy(db, ctx, job_id, candidacy_id)
+    job, candidacy, _ = await locked_candidacy(db, ctx, job_id, candidacy_id)
     if candidacy.status != CandidacyStatus.SHORTLISTED:
         raise HTTPException(status_code=409, detail="Only a shortlisted candidate who has not been invited "
                                                     "to an interview can be moved back")
-    _set_status(candidacy, CandidacyStatus.SHARED, ctx.user)
+    set_status(candidacy, CandidacyStatus.SHARED, ctx.user)
     candidacy.shortlisted_by = candidacy.shortlisted_at = None
     await audit(db, "candidacy.unshortlisted", ctx.user.id, "candidacy", candidacy.id, {"job_id": job.id},
                 request, organization_id=ctx.org.id)

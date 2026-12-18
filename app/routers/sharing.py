@@ -20,7 +20,7 @@ from app.models.recruiting import Candidacy, CandidacyStatus, ConsentEnd, ShareC
 from app.models.resume import Resume
 from app.models.user import User
 from app.schemas.sharing import MyShare, MyShareDetail, ShareBody, SharePreview
-from app.services import sharing
+from app.services import interviews, sharing
 from app.services.audit import audit
 from app.services.job_visibility import get_public_job
 
@@ -156,6 +156,7 @@ async def withdraw(candidacy_id: int, request: Request, db: AsyncSession = Depen
     candidacy.active_consent_id = None
     candidacy.status, candidacy.status_changed_by, candidacy.status_changed_at = (
         CandidacyStatus.WITHDRAWN, user.id, now)
+    await interviews.hide_on_withdrawal(db, candidacy)
     await db.flush()
     await audit(db, "consent.withdrawn", user.id, "candidacy", candidacy.id,
                 {"job_id": candidacy.job_id, "consent_id": consent.id}, request,
