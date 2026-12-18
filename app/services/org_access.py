@@ -16,12 +16,13 @@ from a request body.
 from dataclasses import dataclass
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.models.organization import Organization, OrganizationMember, OrgRole
+from app.models.job import Job
+from app.models.organization import JobAssignment, Organization, OrganizationMember, OrgRole
 from app.models.user import User
 
 
@@ -56,6 +57,23 @@ async def load_org_context(db: AsyncSession, user: User, org_id: int,
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="Your role in this organization does not allow this")
     return OrgContext(org=member.organization, member=member, user=user)
+
+
+def org_jobs_query(ctx: OrgContext) -> Select:
+    """Jobs the caller may see in this organization: all of them for owners and
+    HR, only explicitly assigned ones for managers (REQ-003)."""
+    stmt = select(Job).where(Job.organization_id == ctx.org.id)
+    if ctx.role == OrgRole.MANAGER:
+        stmt = stmt.where(Job.id.in_(
+            select(JobAssignment.job_id).where(JobAssignment.user_id == ctx.user.id)))
+    return stmt
+
+
+async def get_org_job(db: AsyncSession, ctx: OrgContext, job_id: int) -> Job:
+    job = (await db.execute(org_jobs_query(ctx).where(Job.id == job_id))).scalar_one_or_none()
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    return job
 
 
 def org_access(*roles: str):

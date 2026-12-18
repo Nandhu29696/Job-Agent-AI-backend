@@ -19,6 +19,7 @@ from app.schemas.resume import TemplateOut
 from app.schemas.user import UserOut
 from app.services import app_settings
 from app.services.audit import audit
+from app.services.job_visibility import public_job_clause
 
 router = APIRouter()
 
@@ -76,7 +77,7 @@ async def stats(db: AsyncSession = Depends(get_db), _: User = Depends(require_ad
         "content": {
             "resumes": await count(select(func.count(Resume.id))),
             "downloads": await count(select(func.count(ResumeDownload.id))),
-            "jobs_active": await count(select(func.count(Job.id)).where(Job.is_active == True)),  # noqa: E712
+            "jobs_active": await count(select(func.count(Job.id)).where(public_job_clause())),
             "applications": await count(select(func.count(Application.id))),
             "ai_calls_today": int(await count(select(func.coalesce(func.sum(AiUsage.count), 0))
                                               .where(AiUsage.day == date.today())) or 0),

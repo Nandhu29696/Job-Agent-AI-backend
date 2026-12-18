@@ -6,11 +6,11 @@ from app.models.otp import OtpCode
 from app.models.resume import ResumeTemplate, Resume, TemplatePurchase, ResumeDownload
 from app.models.payment import PaymentOrder
 from app.models.system import AuditLog, AiUsage, AppSetting
-from app.models.organization import Organization, OrganizationMember, OrganizationInvite
+from app.models.organization import Organization, OrganizationMember, OrganizationInvite, JobAssignment
 
 __all__ = [
     "User", "Employee", "Job", "Application", "OtpCode",
     "ResumeTemplate", "Resume", "TemplatePurchase", "ResumeDownload",
     "PaymentOrder", "AuditLog", "AiUsage", "AppSetting",
-    "Organization", "OrganizationMember", "OrganizationInvite",
+    "Organization", "OrganizationMember", "OrganizationInvite", "JobAssignment",
 ]

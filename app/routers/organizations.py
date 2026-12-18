@@ -7,12 +7,13 @@ returns 404 to non-members. See app/services/org_access.py.
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rate_limit import invite_limiter
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.models.job import Job
 from app.models.organization import Organization, OrganizationInvite, OrganizationMember, OrgRole
 from app.models.system import AuditLog
 from app.models.user import User
@@ -126,6 +127,8 @@ async def update_organization(body: OrgUpdate, request: Request, db: AsyncSessio
                               ctx: OrgContext = Depends(org_access(OrgRole.OWNER))):
     old = ctx.org.name
     ctx.org.name = body.name
+    # Jobs show the company name publicly; keep it in step with the organization
+    await db.execute(update(Job).where(Job.organization_id == ctx.org.id).values(company=body.name))
     await audit(db, "org.updated", ctx.user.id, "organization", ctx.org.id, {"name": [old, body.name]}, request,
                 organization_id=ctx.org.id)
     await db.flush()

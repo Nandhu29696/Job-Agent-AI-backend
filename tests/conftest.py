@@ -18,6 +18,8 @@ Fixtures:
                db.expire_all() before reading it here.
 - make_user    async factory for verified, active users.
 - auth_headers builds a Bearer header for a user.
+- make_org     creates an organization through the API (caller becomes owner).
+- add_member   adds a membership row directly.
 Tables are truncated after every test.
 """
 import asyncio
@@ -75,6 +77,7 @@ from app.core.security import create_access_token, hash_password  # noqa: E402
 from app.database import Base, get_db  # noqa: E402
 from app.db.migrate import sync_schema  # noqa: E402
 from app.main import app  # noqa: E402
+from app.models.organization import OrganizationMember  # noqa: E402
 from app.models.user import User, UserRole  # noqa: E402
 
 if settings.db_name != TEST_DB["name"] or settings.db_port != int(TEST_DB["port"]):
@@ -184,3 +187,24 @@ def auth_headers():
         return {"Authorization": f"Bearer {create_access_token(user.id, user.role, user.token_version)}"}
 
     return _headers
+
+
+@pytest.fixture
+def make_org(client, auth_headers):
+    async def _make(owner, name="Acme Corp") -> dict:
+        res = await client.post("/api/orgs/", json={"name": name}, headers=auth_headers(owner))
+        assert res.status_code == 201, res.text
+        return res.json()
+
+    return _make
+
+
+@pytest.fixture
+def add_member(db):
+    async def _add(org_id: int, user, role: str, is_active: bool = True) -> OrganizationMember:
+        member = OrganizationMember(organization_id=org_id, user_id=user.id, role=role, is_active=is_active)
+        db.add(member)
+        await db.commit()
+        return member
+
+    return _add

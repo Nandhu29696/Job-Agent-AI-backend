@@ -31,27 +31,6 @@ def sent_invites(monkeypatch):
     return sent
 
 
-@pytest.fixture
-def make_org(client, auth_headers):
-    async def _make(owner, name="Acme Corp") -> dict:
-        res = await client.post("/api/orgs/", json={"name": name}, headers=auth_headers(owner))
-        assert res.status_code == 201, res.text
-        return res.json()
-
-    return _make
-
-
-@pytest.fixture
-def add_member(db):
-    async def _add(org_id: int, user, role: str, is_active: bool = True) -> OrganizationMember:
-        member = OrganizationMember(organization_id=org_id, user_id=user.id, role=role, is_active=is_active)
-        db.add(member)
-        await db.commit()
-        return member
-
-    return _add
-
-
 def org_endpoints(org_id: int, member_id: int = 1, invite_id: int = 1) -> list[tuple[str, str, dict | None]]:
     """Every organization-scoped endpoint, with a valid-looking body."""
     return [

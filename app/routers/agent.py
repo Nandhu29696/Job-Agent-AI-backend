@@ -9,6 +9,7 @@ from app.models.application import Application
 from app.models.resume import Resume
 from app.schemas.agent import AgentMessage, AgentResponse, MatchScoreRequest, MatchScoreResponse
 from app.services.ai_agent import run_agent
+from app.services.job_visibility import get_viewable_job
 from app.services.ats import resume_to_text
 from app.services.resume_ai import generate_cover_letter, analyze_job_match
 from app.services.usage import consume_ai_credit
@@ -35,8 +36,8 @@ async def _resume_text(db: AsyncSession, user: User) -> str:
     raise HTTPException(status_code=400, detail="Please create a resume first")
 
 
-async def _job(db: AsyncSession, job_id: int) -> Job:
-    job = await db.get(Job, job_id)
+async def _job(db: AsyncSession, job_id: int, user: User) -> Job:
+    job = await get_viewable_job(db, job_id, user)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
@@ -59,7 +60,7 @@ async def generate_cover_letter_for_job(
     current_user: User = Depends(get_current_user),
 ):
     resume_text = await _resume_text(db, current_user)
-    job = await _job(db, job_id)
+    job = await _job(db, job_id, current_user)
     await consume_ai_credit(db, current_user)
     cover_letter = await generate_cover_letter(
         job_title=job.title,
@@ -92,7 +93,7 @@ async def get_match_score_for_job(
     current_user: User = Depends(get_current_user),
 ):
     resume_text = await _resume_text(db, current_user)
-    job = await _job(db, job_id)
+    job = await _job(db, job_id, current_user)
     await consume_ai_credit(db, current_user)
     score_data = await analyze_job_match(
         job_description=f"{job.title}\n{job.description or ''}\n{job.requirements or ''}",

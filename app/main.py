@@ -12,8 +12,8 @@ from app.database import engine, AsyncSessionLocal
 from app.db.migrate import sync_schema
 from app.models.user import User, UserRole
 from app.routers import (
-    admin, agent, applications, auth, employees, jobs, organizations, payments, resume_ai, resumes, templates,
-    users,
+    admin, agent, applications, auth, employees, jobs, org_jobs, organizations, payments, resume_ai, resumes,
+    templates, users,
 )
 from app.services.template_catalog import seed_templates
 
@@ -104,6 +104,7 @@ app.include_router(templates.router, prefix="/api/templates", tags=["Templates"]
 app.include_router(templates.meta_router, prefix="/api/meta", tags=["Meta"])
 app.include_router(payments.router, prefix="/api/payments", tags=["Payments"])
 app.include_router(organizations.router, prefix="/api/orgs", tags=["Organizations"])
+app.include_router(org_jobs.router, prefix="/api/orgs", tags=["Organization Jobs"])
 app.include_router(admin.router, prefix="/api/admin", tags=["Super Admin"])
 
 

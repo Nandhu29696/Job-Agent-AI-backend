@@ -7,12 +7,12 @@ from app.core.rate_limit import ai_limiter
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.application import Application
-from app.models.job import Job
 from app.models.resume import Resume
 from app.models.user import User
 from app.schemas.resume import ResumeData
 from app.services import ats, resume_ai
 from app.services.file_text import extract_text
+from app.services.job_visibility import get_viewable_job
 from app.services.usage import consume_ai_credit
 
 router = APIRouter(dependencies=[Depends(ai_limiter)])
@@ -100,7 +100,7 @@ async def tailor(body: TailorBody, db: AsyncSession = Depends(get_db), user: Use
     resume = await _resume(db, user, body.resume_id)
     jd, title = body.job_description, resume.target_job_title
     if body.job_id:
-        job = await db.get(Job, body.job_id)
+        job = await get_viewable_job(db, body.job_id, user)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
         jd = f"{job.title} at {job.company}\n{job.description or ''}\n{job.requirements or ''}"
@@ -157,7 +157,7 @@ async def cover_letter(body: CoverLetterBody, db: AsyncSession = Depends(get_db)
     title, company, jd = body.job_title or "", body.company or "", body.job_description or ""
     job = None
     if body.job_id:
-        job = await db.get(Job, body.job_id)
+        job = await get_viewable_job(db, body.job_id, user)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
         title, company = job.title, job.company
