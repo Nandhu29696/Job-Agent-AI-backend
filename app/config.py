@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     gemini_timeout_seconds: int = 60
 
+    # Days hidden recruiting data (withdrawn profiles, results, interviews) is kept before
+    # `python -m app.jobs.purge_recruiting` removes it. 0 keeps it forever.
+    recruiting_retention_days: int = 0
+
     # Security / JWT
     secret_key: str = "change-this-secret-key-in-production"
     algorithm: str = "HS256"

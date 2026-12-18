@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,6 +56,17 @@ def compute(snapshot: dict, job: Job) -> tuple[dict, dict]:
     return employer_ats(snapshot, job), job_fit.assess(job_criteria(job), snapshot)
 
 
+def upsert_statement(dialect: str, candidacy_id: int, values: dict):
+    """Insert-or-update on the unique candidacy_id, so two reviewers loading the list at
+    once never collide. DB_TYPE allows PostgreSQL and MySQL/MariaDB."""
+    if dialect == "postgresql":
+        return (pg_insert(MatchAssessment).values(candidacy_id=candidacy_id, **values)
+                .on_conflict_do_update(index_elements=[MatchAssessment.candidacy_id], set_=values))
+    if dialect in ("mysql", "mariadb"):
+        return mysql_insert(MatchAssessment).values(candidacy_id=candidacy_id, **values).on_duplicate_key_update(**values)
+    raise RuntimeError(f"Unsupported database dialect for match results: {dialect}")
+
+
 def is_stale(assessment: MatchAssessment, job: Job) -> bool:
     return assessment.requirements_revision != job.requirements_revision
 
@@ -72,6 +84,7 @@ async def assessments_for(db: AsyncSession, job: Job, rows: list[tuple[Candidacy
         select(MatchAssessment).where(MatchAssessment.candidacy_id.in_(ids)))).scalars()}
     todo = [(c, s) for c, s in rows
             if (a := existing.get(c.id)) is None or a.consent_id != s.id or (refresh_stale and is_stale(a, job))]
+    dialect = db.get_bind().dialect.name
     for candidacy, consent in todo:
         ats_result, fit_result = compute(consent.snapshot, job)
         values = {
@@ -79,9 +92,7 @@ async def assessments_for(db: AsyncSession, job: Job, rows: list[tuple[Candidacy
             "ats_score": ats_result["score"], "ats_result": ats_result,
             "fit_score": fit_result["score"], "fit_result": fit_result, "computed_at": datetime.utcnow(),
         }
-        # Upsert: two reviewers loading the list at once must not collide on the unique candidacy_id
-        await db.execute(pg_insert(MatchAssessment).values(candidacy_id=candidacy.id, **values)
-                         .on_conflict_do_update(index_elements=[MatchAssessment.candidacy_id], set_=values))
+        await db.execute(upsert_statement(dialect, candidacy.id, values))
     if todo:
         result = await db.execute(select(MatchAssessment).where(MatchAssessment.candidacy_id.in_(ids))
                                   .execution_options(populate_existing=True))

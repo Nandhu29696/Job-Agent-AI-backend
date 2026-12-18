@@ -63,6 +63,7 @@ os.environ.update({
     "GMAIL_CLIENT_SECRET": "",
     "GEMINI_API_KEY": "",
     "GEMINI_MODEL": "",
+    "RECRUITING_RETENTION_DAYS": "0",
     "SERPAPI_KEY": "",
     "OLLAMA_BASE_URL": "http://127.0.0.1:9",  # discard port: AI calls fail fast
 })

@@ -98,7 +98,7 @@ async def invite(job_id: int, candidacy_id: int, request: Request, db: AsyncSess
     session.status, session.invited_by, session.invited_at = InterviewStatus.INVITED, ctx.user.id, datetime.utcnow()
     session.questions = session.answers = session.model = None
     session.started_at = session.completed_at = session.reviewed_by = session.reviewed_at = None
-    session.disclosure_version = session.disclosure_accepted_at = None
+    session.disclosure_version = session.disclosure_accepted_at = session.purged_at = None
     set_status(candidacy, CandidacyStatus.INTERVIEW_INVITED, ctx.user)
     await db.flush()
     await audit(db, "interview.invited", ctx.user.id, "interview", session.id,

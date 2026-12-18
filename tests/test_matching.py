@@ -283,3 +283,20 @@ async def test_other_organizations_cannot_shortlist_or_refresh(client, pool, mak
                               headers=headers)).status_code == 404
     assert (await client.post(f"/api/orgs/{org_b['id']}/jobs/{job_a}/assessments/refresh",
                               headers=headers)).status_code == 404
+
+
+def test_result_cache_upsert_supports_every_configured_database():
+    """DB_TYPE allows PostgreSQL and MySQL/MariaDB; the tests run on PostgreSQL, so check the
+    MySQL statement compiles to an upsert too."""
+    from sqlalchemy.dialects import mysql, postgresql
+
+    values = {"consent_id": 1, "requirements_revision": 1, "ats_score": 50, "ats_result": {},
+              "fit_score": None, "fit_result": {}}
+    assert "ON DUPLICATE KEY UPDATE" in str(
+        matching.upsert_statement("mysql", 7, values).compile(dialect=mysql.dialect()))
+    assert "ON DUPLICATE KEY UPDATE" in str(
+        matching.upsert_statement("mariadb", 7, values).compile(dialect=mysql.dialect()))
+    assert "ON CONFLICT (candidacy_id) DO UPDATE" in str(
+        matching.upsert_statement("postgresql", 7, values).compile(dialect=postgresql.dialect()))
+    with pytest.raises(RuntimeError):
+        matching.upsert_statement("sqlite", 7, values)

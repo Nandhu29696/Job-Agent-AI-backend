@@ -55,6 +55,8 @@ class ShareConsent(Base):
     granted_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     end_reason: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Set when the retention job emptied the snapshot of an ended consent
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class Candidacy(Base):
@@ -166,6 +168,8 @@ class InterviewSession(Base):
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Set when the retention job removed the content of a withdrawn interview
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
